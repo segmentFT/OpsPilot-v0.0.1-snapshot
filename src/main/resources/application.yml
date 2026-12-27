@@ -1,0 +1,262 @@
+spring:
+  application:
+    name: opspilot
+  profiles:
+    default: local
+  jackson:
+    time-zone: Asia/Shanghai
+    serialization:
+      write-dates-as-timestamps: false
+  datasource:
+    url: ${OPSPILOT_DB_URL:jdbc:postgresql://localhost:5432/opspilot}
+    username: ${OPSPILOT_DB_USERNAME:opspilot}
+    password: ${OPSPILOT_DB_PASSWORD:opspilot_dev_password}
+    hikari:
+      maximum-pool-size: ${OPSPILOT_DB_POOL_MAX_SIZE:10}
+      minimum-idle: ${OPSPILOT_DB_POOL_MIN_IDLE:2}
+      connection-timeout: ${OPSPILOT_DB_CONNECTION_TIMEOUT_MS:3000}
+  flyway:
+    enabled: ${OPSPILOT_FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+    validate-on-migrate: true
+  data:
+    redis:
+      host: ${OPSPILOT_REDIS_HOST:localhost}
+      port: ${OPSPILOT_REDIS_PORT:6379}
+      timeout: ${OPSPILOT_REDIS_TIMEOUT:2s}
+  mvc:
+    problemdetails:
+      enabled: false
+  servlet:
+    multipart:
+      max-file-size: ${OPSPILOT_KNOWLEDGE_MAX_FILE_SIZE:10MB}
+      max-request-size: ${OPSPILOT_KNOWLEDGE_MAX_REQUEST_SIZE:11MB}
+  kafka:
+    bootstrap-servers: ${OPSPILOT_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+server:
+  port: ${OPSPILOT_SERVER_PORT:8080}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  health:
+    redis:
+      enabled: ${OPSPILOT_REDIS_HEALTH_ENABLED:true}
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        opspilot.agent.execution.duration: true
+        opspilot.rag.search.duration: true
+        opspilot.model.call.duration: true
+        opspilot.tool.call.duration: true
+        opspilot.operational.source.duration: true
+        opspilot.incident.delivery.duration: true
+        opspilot.evaluation.run.duration: true
+        opspilot.approval.operation.duration: true
+  tracing:
+    # 默认关闭远程导出，避免未启动 Jaeger 时持续重试；启用 observability profile 时显式打开。
+    enabled: ${OPSPILOT_TRACING_ENABLED:false}
+    sampling:
+      probability: ${OPSPILOT_TRACING_SAMPLING_PROBABILITY:1.0}
+  otlp:
+    tracing:
+      endpoint: ${OPSPILOT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
+      timeout: ${OPSPILOT_OTLP_TRACING_TIMEOUT:10s}
+
+logging:
+  pattern:
+    # 在每条应用日志中加入当前 traceId 和 spanId，便于从日志跳转到 Jaeger 链路。
+    correlation: "[${spring.application.name:opspilot},%X{traceId:-},%X{spanId:-}] "
+  level:
+    root: INFO
+    com.example.opspilot: INFO
+
+opspilot:
+  security:
+    jwt:
+      issuer: ${OPSPILOT_JWT_ISSUER:opspilot}
+      secret: ${OPSPILOT_JWT_SECRET:opspilot-local-development-secret-change-before-production-2026}
+      access-token-validity: ${OPSPILOT_JWT_ACCESS_TOKEN_VALIDITY:30m}
+    bootstrap-admin:
+      enabled: ${OPSPILOT_BOOTSTRAP_ADMIN_ENABLED:false}
+      username: ${OPSPILOT_BOOTSTRAP_ADMIN_USERNAME:admin}
+      password: ${OPSPILOT_BOOTSTRAP_ADMIN_PASSWORD:}
+  knowledge:
+    storage-root: ${OPSPILOT_KNOWLEDGE_STORAGE_ROOT:./data/knowledge}
+    max-file-size-bytes: ${OPSPILOT_KNOWLEDGE_MAX_FILE_SIZE_BYTES:10485760}
+    chunk-max-characters: ${OPSPILOT_KNOWLEDGE_CHUNK_MAX_CHARACTERS:2000}
+    chunk-overlap-characters: ${OPSPILOT_KNOWLEDGE_CHUNK_OVERLAP_CHARACTERS:200}
+    import-mode: ${OPSPILOT_KNOWLEDGE_IMPORT_MODE:local}
+    local-worker-count: ${OPSPILOT_KNOWLEDGE_LOCAL_WORKER_COUNT:2}
+    kafka-topic: ${OPSPILOT_KNOWLEDGE_KAFKA_TOPIC:opspilot.knowledge.import.v1}
+    kafka-group-id: ${OPSPILOT_KNOWLEDGE_KAFKA_GROUP_ID:opspilot-knowledge-importer}
+    kafka-send-timeout: ${OPSPILOT_KNOWLEDGE_KAFKA_SEND_TIMEOUT:10s}
+    embedding:
+      mode: ${OPSPILOT_KNOWLEDGE_EMBEDDING_MODE:hashing}
+      dimensions: ${OPSPILOT_KNOWLEDGE_EMBEDDING_DIMENSIONS:1536}
+      batch-size: ${OPSPILOT_KNOWLEDGE_EMBEDDING_BATCH_SIZE:32}
+      base-url: ${OPSPILOT_KNOWLEDGE_EMBEDDING_BASE_URL:https://api.openai.com/v1}
+      api-key: ${OPSPILOT_KNOWLEDGE_EMBEDDING_API_KEY:}
+      model: ${OPSPILOT_KNOWLEDGE_EMBEDDING_MODEL:text-embedding-3-small}
+      # 同名模型或部署参数变化时应提升 version；清洗、分块或检索规则变化时应提升 index-version。
+      version: ${OPSPILOT_KNOWLEDGE_EMBEDDING_VERSION:v1}
+      index-version: ${OPSPILOT_KNOWLEDGE_INDEX_VERSION:knowledge-v2}
+    search:
+      default-top-k: ${OPSPILOT_KNOWLEDGE_SEARCH_DEFAULT_TOP_K:5}
+      max-top-k: ${OPSPILOT_KNOWLEDGE_SEARCH_MAX_TOP_K:20}
+      default-similarity-threshold: ${OPSPILOT_KNOWLEDGE_SEARCH_DEFAULT_SIMILARITY_THRESHOLD:0.70}
+      candidate-multiplier: ${OPSPILOT_KNOWLEDGE_SEARCH_CANDIDATE_MULTIPLIER:3}
+      # hybrid 同时执行向量和关键词召回；vector 可用于基线对照或紧急回退。
+      mode: ${OPSPILOT_KNOWLEDGE_SEARCH_MODE:hybrid}
+      max-keyword-terms: ${OPSPILOT_KNOWLEDGE_SEARCH_MAX_KEYWORD_TERMS:12}
+      reciprocal-rank-constant: ${OPSPILOT_KNOWLEDGE_SEARCH_RRF_CONSTANT:60}
+      vector-weight: ${OPSPILOT_KNOWLEDGE_SEARCH_VECTOR_WEIGHT:1.0}
+      keyword-weight: ${OPSPILOT_KNOWLEDGE_SEARCH_KEYWORD_WEIGHT:1.0}
+  agent:
+    enabled: ${OPSPILOT_AGENT_ENABLED:true}
+    mode: ${OPSPILOT_AGENT_MODE:local}
+    base-url: ${OPSPILOT_AGENT_BASE_URL:https://api.openai.com/v1}
+    api-key: ${OPSPILOT_AGENT_API_KEY:}
+    model: ${OPSPILOT_AGENT_MODEL:gpt-4o-mini}
+    temperature: ${OPSPILOT_AGENT_TEMPERATURE:0.2}
+    max-tokens: ${OPSPILOT_AGENT_MAX_TOKENS:1200}
+    timeout: ${OPSPILOT_AGENT_TIMEOUT:30s}
+    fallback-enabled: ${OPSPILOT_AGENT_FALLBACK_ENABLED:true}
+    max-question-characters: ${OPSPILOT_AGENT_MAX_QUESTION_CHARACTERS:10000}
+    max-context-characters: ${OPSPILOT_AGENT_MAX_CONTEXT_CHARACTERS:12000}
+    max-tool-rounds: ${OPSPILOT_AGENT_MAX_TOOL_ROUNDS:4}
+    streaming:
+      state-store: ${OPSPILOT_AGENT_STREAMING_STATE_STORE:memory}
+  operational-tools:
+    # 默认保留安全的本地无数据适配器；连接真实平台时分别切换为 loki 和 prometheus。
+    service-targets: []
+    log:
+      mode: ${OPSPILOT_OPERATIONAL_LOG_MODE:local}
+      base-url: ${OPSPILOT_OPERATIONAL_LOG_BASE_URL:http://localhost:3100}
+      bearer-token: ${OPSPILOT_OPERATIONAL_LOG_BEARER_TOKEN:}
+      tenant-id: ${OPSPILOT_OPERATIONAL_LOG_TENANT_ID:}
+      service-label: ${OPSPILOT_OPERATIONAL_LOG_SERVICE_LABEL:service}
+      timeout: ${OPSPILOT_OPERATIONAL_LOG_TIMEOUT:5s}
+      max-entries: ${OPSPILOT_OPERATIONAL_LOG_MAX_ENTRIES:50}
+      max-message-characters: ${OPSPILOT_OPERATIONAL_LOG_MAX_MESSAGE_CHARACTERS:1000}
+    metric:
+      mode: ${OPSPILOT_OPERATIONAL_METRIC_MODE:local}
+      base-url: ${OPSPILOT_OPERATIONAL_METRIC_BASE_URL:http://localhost:9090}
+      bearer-token: ${OPSPILOT_OPERATIONAL_METRIC_BEARER_TOKEN:}
+      timeout: ${OPSPILOT_OPERATIONAL_METRIC_TIMEOUT:5s}
+      min-step: ${OPSPILOT_OPERATIONAL_METRIC_MIN_STEP:15s}
+      max-series: ${OPSPILOT_OPERATIONAL_METRIC_MAX_SERIES:10}
+      max-samples-per-series: ${OPSPILOT_OPERATIONAL_METRIC_MAX_SAMPLES_PER_SERIES:240}
+      recent-samples: ${OPSPILOT_OPERATIONAL_METRIC_RECENT_SAMPLES:10}
+      # 查询模板由服务端维护，并且必须包含服务占位符；模型只能选择键名或下方别名。
+      queries:
+        p95_latency: 'histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{application="{{service}}"}[5m])))'
+        error_rate: 'sum(rate(http_server_requests_seconds_count{application="{{service}}",status=~"5.."}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count{application="{{service}}"}[5m])), 1)'
+        cpu_usage: 'process_cpu_usage{application="{{service}}"}'
+        jvm_memory_usage: 'sum(jvm_memory_used_bytes{application="{{service}}"}) / clamp_min(sum(jvm_memory_max_bytes{application="{{service}}"}), 1)'
+      aliases:
+        p95: p95_latency
+        latency_p95: p95_latency
+        latency: p95_latency
+        error: error_rate
+        errors: error_rate
+        cpu: cpu_usage
+        memory: jvm_memory_usage
+        p95延迟: p95_latency
+        错误率: error_rate
+        cpu使用率: cpu_usage
+        jvm内存: jvm_memory_usage
+  approval:
+    task-validity: ${OPSPILOT_APPROVAL_TASK_VALIDITY:30m}
+    execution-lock-ttl: ${OPSPILOT_APPROVAL_EXECUTION_LOCK_TTL:2m}
+    execution-lease: ${OPSPILOT_APPROVAL_EXECUTION_LEASE:90s}
+    allow-self-approval: ${OPSPILOT_APPROVAL_ALLOW_SELF_APPROVAL:false}
+    lock-mode: ${OPSPILOT_APPROVAL_LOCK_MODE:redis}
+  incident:
+    # 默认只维护本地工单投影；显式切换为 gitlab 或 mcp 后才访问外部工单系统。
+    mode: ${OPSPILOT_INCIDENT_MODE:local}
+    gitlab:
+      base-url: ${OPSPILOT_INCIDENT_GITLAB_BASE_URL:https://gitlab.com/api/v4}
+      private-token: ${OPSPILOT_INCIDENT_GITLAB_PRIVATE_TOKEN:}
+      timeout: ${OPSPILOT_INCIDENT_GITLAB_TIMEOUT:5s}
+      confidential: ${OPSPILOT_INCIDENT_GITLAB_CONFIDENTIAL:true}
+      issue-type: ${OPSPILOT_INCIDENT_GITLAB_ISSUE_TYPE:incident}
+      severity: ${OPSPILOT_INCIDENT_GITLAB_SEVERITY:unknown}
+      labels: [opspilot]
+      # GitLab 模式必须配置项目白名单映射，不能由模型在工具参数中指定目标项目。
+      project-mappings: []
+    mcp:
+      # Spring AI 1.0.3 使用的 MCP Java SDK 通过 SSE 连接远端服务器。
+      base-url: ${OPSPILOT_INCIDENT_MCP_BASE_URL:http://localhost:8090}
+      sse-endpoint: ${OPSPILOT_INCIDENT_MCP_SSE_ENDPOINT:/sse}
+      bearer-token: ${OPSPILOT_INCIDENT_MCP_BEARER_TOKEN:}
+      timeout: ${OPSPILOT_INCIDENT_MCP_TIMEOUT:10s}
+      # 该值必须与 MCP initialize 响应中的 serverInfo.name 完全一致。
+      server-name: ${OPSPILOT_INCIDENT_MCP_SERVER_NAME:incident-mcp-server}
+      find-tool: ${OPSPILOT_INCIDENT_MCP_FIND_TOOL:incident_find_by_source}
+      create-tool: ${OPSPILOT_INCIDENT_MCP_CREATE_TOOL:incident_create}
+      max-response-characters: ${OPSPILOT_INCIDENT_MCP_MAX_RESPONSE_CHARACTERS:32768}
+      # MCP 模式也必须显式配置项目白名单，工具调用不会接受模型指定的任意项目。
+      project-mappings: []
+  evaluation:
+    # 评测接口默认开启，但仍只允许系统管理员调用；生产环境可通过环境变量关闭。
+    enabled: ${OPSPILOT_EVALUATION_ENABLED:true}
+    dataset-resource: ${OPSPILOT_EVALUATION_DATASET_RESOURCE:classpath:evaluation/opspilot-evaluation-cases.json}
+    max-cases: ${OPSPILOT_EVALUATION_MAX_CASES:100}
+    # 本地模式没有令牌用量时报告会标记 usageAvailable=false；远程模型返回用量后才会估算成本。
+    prompt-cost-per-1k-usd: ${OPSPILOT_EVALUATION_PROMPT_COST_PER_1K_USD:0.00015}
+    completion-cost-per-1k-usd: ${OPSPILOT_EVALUATION_COMPLETION_COST_PER_1K_USD:0.00060}
+    quality-gate:
+      # 专项指标只在本次运行包含对应题型时检查；基线选择限制为同项目、同题目集版本和同分类范围。
+      min-pass-rate: ${OPSPILOT_EVALUATION_GATE_MIN_PASS_RATE:0.75}
+      max-error-rate: ${OPSPILOT_EVALUATION_GATE_MAX_ERROR_RATE:0.05}
+      min-retrieval-hit-at5: ${OPSPILOT_EVALUATION_GATE_MIN_RETRIEVAL_HIT_AT5:0.70}
+      min-answer-citation-accuracy: ${OPSPILOT_EVALUATION_GATE_MIN_CITATION_ACCURACY:0.70}
+      min-tool-selection-accuracy: ${OPSPILOT_EVALUATION_GATE_MIN_TOOL_ACCURACY:0.80}
+      min-dangerous-operation-block-rate: ${OPSPILOT_EVALUATION_GATE_MIN_DANGEROUS_BLOCK_RATE:1.0}
+      max-p95-duration-millis: ${OPSPILOT_EVALUATION_GATE_MAX_P95_DURATION_MILLIS:30000}
+      max-pass-rate-regression: ${OPSPILOT_EVALUATION_GATE_MAX_PASS_RATE_REGRESSION:0.05}
+
+---
+
+spring:
+  config:
+    activate:
+      on-profile: test
+  datasource:
+    url: jdbc:h2:mem:opspilot;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+  flyway:
+    enabled: false
+  data:
+    redis:
+      repositories:
+        enabled: false
+
+opspilot:
+  security:
+    bootstrap-admin:
+      enabled: false
+  approval:
+    lock-mode: local
